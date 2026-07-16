@@ -1,0 +1,11 @@
+# SumoBot transfer baseline: SUMOBOT-PROTOTYPE-2026-07-16
+# Generated: 2026-07-16 (Australia/Sydney)
+# Format: SHA256<two spaces>relative/path
+# TRANSFER_MANIFEST.sha256 is intentionally not self-hashed.
+b8f8d960305a902245a7c0c12556a1ee22beb8606efba7e9cf38ff1e2aa8368e  AGENTS.md
+4035968bdd04646cae9463c06ad971db2fc5be51a23dd22e3aa63fdeb25f7f35  platformio.ini
+9e2d9182c27bfc315e9f84c3e305ac76813042562ffa51bf05b82ca9aad69969  PROJECT_NOTES.md
+0e3d1cd4e2284b9fdc2e35c173ea706a92aade7485b2df32f7f298bf640849d2  WIRING_CN.md
+f2e472f80e992d2c4477c3f4a8b7672c3b7d74bd0fcab57ee529da9414c6c127  PROJECT_HANDOVER_CN.md
+2366a1f3ffd02e1c1b7edc65ea5d3fb12b68675abe2015fcb8628643f4384981  TRANSFER_CHECKLIST_CN.md
+fc222ecd1f7dd14ae3e89c1fa5cb05e7e580511dd0a938bcf122d76a0beffa85  src/main.cpp

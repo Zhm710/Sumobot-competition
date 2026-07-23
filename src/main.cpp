@@ -1,8 +1,8 @@
 #include <Arduino.h>
 #include <stdint.h>
 
-// SumoBot feasibility firmware for a classic 5 V Arduino Nano (ATmega328P).
-// All robot-specific tuning is intentionally kept in Config.
+// Reversible SumoBot competition prototype for a classic 5 V Arduino Nano.
+// Hardware-dependent thresholds and timings are kept together in Config.
 
 namespace Pins {
 constexpr uint8_t kLeftMotorEnable = 5;
@@ -23,51 +23,59 @@ constexpr uint8_t kRearTrig = A3;
 constexpr uint8_t kRearEcho = A4;
 
 constexpr uint8_t kFrontLeftLine = A5;
-constexpr uint8_t kFrontRightLine = 2;
-constexpr uint8_t kRearLine = 3;
+constexpr uint8_t kFrontRightLine = 3;
 }  // namespace Pins
 
 namespace Config {
-// Most LM393 reflective modules pull OUT low on a reflective/white surface.
-// Change to HIGH if the serial line bits show the opposite on your modules.
+// Competition mode: either front line sensor preempts every search/track state.
+constexpr bool kBoundarySensorsEnabled = true;
+
+// The physical white/black polarity still requires a controlled black/white test.
+// This prototype assumes the LM393-style module pulls OUT low over white.
 constexpr uint8_t kWhiteLevel = LOW;
 
-// A typical mirrored two-wheel chassis needs one motor inverted. Lift the wheels
-// for the first test and change either value if positive drive is not forward.
+// Verify both values with the wheels lifted before a floor test. Change either
+// firmware inversion or motor wiring, not both at the same time.
 constexpr bool kLeftMotorReversed = false;
 constexpr bool kRightMotorReversed = true;
 
-constexpr uint32_t kStartupDelayMs = 10000;
+constexpr uint32_t kStartupDelayMs = 5000;
+constexpr uint32_t kSearchLedHalfPeriodMs = 100;
 
 constexpr uint16_t kUltrasonicMinCm = 3;
-constexpr uint16_t kUltrasonicMaxCm = 120;
-constexpr uint16_t kFrontDetectCm = 80;
-constexpr uint16_t kRearDetectCm = 60;
-constexpr uint32_t kEchoTimeoutUs = 7200;
-constexpr uint32_t kPingIntervalMs = 15;
-constexpr uint32_t kRangeStaleMs = 180;
+constexpr uint16_t kCandidateLimitCm = 100;  // Strictly nearer than 100 cm.
+constexpr uint16_t kEnemyConfirmCm = 75;     // Strictly nearer than 75 cm.
+constexpr uint16_t kDiagnosticLimitCm = 120;
+constexpr uint32_t kEchoTimeoutUs = 7000;
+constexpr uint32_t kPingIntervalMs = 20;
+constexpr uint32_t kRangeStaleMs = 120;
+constexpr uint8_t kRearConfirmationHits = 2;
 
-constexpr int16_t kSearchInnerSpeed = 90;
-constexpr int16_t kSearchOuterSpeed = 130;
-constexpr int16_t kSideTrackSpeed = 170;
-constexpr int16_t kChargeSpeed = 210;
-constexpr int16_t kMaxSteering = 135;
-constexpr int16_t kEdgeEscapeSpeed = 175;
-constexpr int16_t kPivotSpeed = 175;
-constexpr int16_t kRearTurnSpeed = 175;
+constexpr int16_t kPivotSpeed = 150;
+constexpr int16_t kProbeSpeed = 140;
+constexpr int16_t kAttackSpeed = 255;
+constexpr int16_t kMaxSteering = 125;
+constexpr int16_t kEdgeReverseSpeed = 160;
 
-// These durations must be calibrated on the real chassis and battery.
-constexpr uint32_t kMotorStopMs = 20;
-constexpr uint32_t kFrontReverseMs = 320;
-constexpr uint32_t kRearForwardMs = 260;
-constexpr uint32_t kEdgePivotMs = 280;
-constexpr uint32_t kRearTurnMinMs = 300;
-constexpr uint32_t kRearTurnMaxMs = 850;
-constexpr uint32_t kRearTurnCooldownMs = 700;
+// Provisional open-loop timing only. There are no encoders or IMU, so these
+// values do not prove physical angles. Calibrate them on the actual ring.
+constexpr uint32_t kMotorStopMs = 30;
+constexpr uint32_t kEdgeReverseMs = 260;
+constexpr uint32_t kTurn90Ms = 180;
+constexpr uint32_t kTurn180Ms = 360;
+constexpr uint32_t kTurn360Ms = 720;
 
 constexpr bool kSerialTelemetry = true;
-constexpr uint32_t kTelemetryIntervalMs = 250;
+constexpr uint32_t kTelemetryIntervalMs = 100;
 }  // namespace Config
+
+static_assert(Config::kTurn180Ms == 2UL * Config::kTurn90Ms,
+              "180-degree timing must track the 90-degree calibration");
+static_assert(Config::kTurn360Ms == 2UL * Config::kTurn180Ms,
+              "360-degree timing must track the 180-degree calibration");
+
+constexpr int8_t kTurnLeft = -1;
+constexpr int8_t kTurnRight = 1;
 
 struct MotorPins {
   uint8_t enable;
@@ -103,6 +111,7 @@ enum class RangeId : uint8_t {
   kCount,
 };
 
+constexpr uint8_t kFrontRangeCount = 3;
 constexpr uint8_t kRangeCount = static_cast<uint8_t>(RangeId::kCount);
 
 constexpr UltrasonicPins kUltrasonicPins[kRangeCount] = {
@@ -121,33 +130,43 @@ struct RangeReading {
 struct LineReading {
   bool frontLeftWhite;
   bool frontRightWhite;
-  bool rearWhite;
 };
 
 enum class MotionState : uint8_t {
   kStartup,
-  kAutonomous,
-  kEdgeFrontStop,
-  kEdgeFrontReverse,
-  kEdgeRearStop,
-  kEdgeRearForward,
+  kRegularSearch,
+  kLostSearch,
+  kRearAlign,
+  kProbe,
+  kAttack,
+  kMotorPause,
+  kEdgeStop,
+  kEdgeReverse,
   kEdgePivotPause,
   kEdgePivot,
-  kRearTurnStop,
-  kRearTurn,
 };
 
 RangeReading gRanges[kRangeCount] = {};
 MotionState gMotionState = MotionState::kStartup;
+MotionState gPauseNextState = MotionState::kRegularSearch;
 uint32_t gStateDeadlineMs = 0;
+uint32_t gPendingTurnDurationMs = 0;
 uint32_t gLastPingMs = 0;
 uint32_t gLastTelemetryMs = 0;
-uint32_t gRearIgnoreUntilMs = 0;
-uint32_t gRearTurnCanFinishAtMs = 0;
 uint8_t gNextRangeIndex = 0;
-int8_t gPivotDirection = 1;  // +1 turns right, -1 turns left.
-int8_t gSearchDirection = 1;
-bool gAlternateRight = true;
+uint8_t gRearCandidateHits = 0;
+uint8_t gEdgeTriggerMask = 0;
+int8_t gTurnDirection = kTurnLeft;
+int8_t gPendingTurnDirection = kTurnLeft;
+int8_t gEdgePivotDirection = kTurnRight;
+int8_t gLastTargetDirection = 0;
+uint32_t gEdgePivotDurationMs = Config::kTurn180Ms;
+bool gEdgeReturnsToInitialSearch = false;
+int16_t gMotorLeftCommand = 0;
+int16_t gMotorRightCommand = 0;
+
+constexpr uint8_t kLineLeftMask = 0x01;
+constexpr uint8_t kLineRightMask = 0x02;
 
 bool deadlineReached(uint32_t now, uint32_t deadline) {
   return static_cast<int32_t>(now - deadline) >= 0;
@@ -183,16 +202,19 @@ void writeMotor(const MotorPins& motor, int16_t command) {
 }
 
 void driveTank(int16_t leftCommand, int16_t rightCommand) {
-  writeMotor(kLeftMotor, leftCommand);
-  writeMotor(kRightMotor, rightCommand);
+  gMotorLeftCommand = clampMotorCommand(leftCommand);
+  gMotorRightCommand = clampMotorCommand(rightCommand);
+  writeMotor(kLeftMotor, gMotorLeftCommand);
+  writeMotor(kRightMotor, gMotorRightCommand);
 }
 
 void stopMotors() {
-  // ENA/ENB low gives an output-disabled stop and avoids active-brake current.
+  // ENA/ENB low disables both output bridges without active-brake current.
   driveTank(0, 0);
 }
 
 void spinInPlace(int8_t direction, int16_t speed) {
+  // Opposed wheel directions produce a differential pivot around the chassis.
   if (direction > 0) {
     driveTank(speed, -speed);
   } else {
@@ -200,19 +222,10 @@ void spinInPlace(int8_t direction, int16_t speed) {
   }
 }
 
-void driveSearchArc() {
-  if (gSearchDirection > 0) {
-    driveTank(Config::kSearchOuterSpeed, Config::kSearchInnerSpeed);
-  } else {
-    driveTank(Config::kSearchInnerSpeed, Config::kSearchOuterSpeed);
-  }
-}
-
 LineReading readLineSensors() {
   return {
       digitalRead(Pins::kFrontLeftLine) == Config::kWhiteLevel,
       digitalRead(Pins::kFrontRightLine) == Config::kWhiteLevel,
-      digitalRead(Pins::kRearLine) == Config::kWhiteLevel,
   };
 }
 
@@ -229,10 +242,28 @@ uint16_t readUltrasonicCm(const UltrasonicPins& sensor, bool& valid) {
     return 0;
   }
 
-  const uint16_t distanceCm = static_cast<uint16_t>((echoUs + 29UL) / 58UL);
-  valid = distanceCm >= Config::kUltrasonicMinCm &&
-          distanceCm <= Config::kUltrasonicMaxCm;
-  return valid ? distanceCm : 0;
+  uint16_t distanceCm = static_cast<uint16_t>((echoUs + 29UL) / 58UL);
+  if (distanceCm > Config::kDiagnosticLimitCm) {
+    valid = false;
+    return 0;
+  }
+
+  if (distanceCm < Config::kUltrasonicMinCm) {
+    distanceCm = Config::kUltrasonicMinCm;
+  }
+  valid = true;
+  return distanceCm;
+}
+
+bool rearSamplingEnabled() {
+  if (gMotionState == MotionState::kRegularSearch ||
+      gMotionState == MotionState::kLostSearch) {
+    return true;
+  }
+
+  return gMotionState == MotionState::kMotorPause &&
+         (gPauseNextState == MotionState::kRegularSearch ||
+          gPauseNextState == MotionState::kLostSearch);
 }
 
 void sampleOneUltrasonic(uint32_t now) {
@@ -240,165 +271,291 @@ void sampleOneUltrasonic(uint32_t now) {
     return;
   }
 
+  const uint8_t rearIndex = static_cast<uint8_t>(RangeId::kRear);
+  if (gNextRangeIndex == rearIndex && !rearSamplingEnabled()) {
+    gRanges[rearIndex] = {0, now, false};
+    gRearCandidateHits = 0;
+    gNextRangeIndex = 0;
+  }
+
   gLastPingMs = now;
   bool valid = false;
-  const uint16_t cm = readUltrasonicCm(kUltrasonicPins[gNextRangeIndex], valid);
-  gRanges[gNextRangeIndex] = {cm, millis(), valid};
+  const uint8_t sampledIndex = gNextRangeIndex;
+  const uint16_t cm = readUltrasonicCm(kUltrasonicPins[sampledIndex], valid);
+  gRanges[sampledIndex] = {cm, millis(), valid};
+
+  if (sampledIndex == rearIndex) {
+    const bool rearCandidate =
+        valid && cm >= Config::kUltrasonicMinCm &&
+        cm < Config::kCandidateLimitCm;
+    if (rearCandidate) {
+      if (gRearCandidateHits < Config::kRearConfirmationHits) {
+        ++gRearCandidateHits;
+      }
+    } else {
+      gRearCandidateHits = 0;
+    }
+  }
+
   gNextRangeIndex = static_cast<uint8_t>((gNextRangeIndex + 1U) % kRangeCount);
 }
 
-bool targetPresent(RangeId id, uint16_t maximumCm, uint32_t now) {
+bool freshRange(RangeId id, uint32_t now) {
   const RangeReading& reading = gRanges[static_cast<uint8_t>(id)];
   return reading.valid &&
-         (now - reading.updatedAtMs) <= Config::kRangeStaleMs &&
-         reading.cm >= Config::kUltrasonicMinCm && reading.cm <= maximumCm;
+         (now - reading.updatedAtMs) <= Config::kRangeStaleMs;
+}
+
+bool targetPresent(RangeId id, uint32_t now) {
+  const RangeReading& reading = gRanges[static_cast<uint8_t>(id)];
+  return freshRange(id, now) &&
+         reading.cm >= Config::kUltrasonicMinCm &&
+         reading.cm < Config::kCandidateLimitCm;
+}
+
+bool anyFrontTarget(uint32_t now) {
+  return targetPresent(RangeId::kFrontLeft, now) ||
+         targetPresent(RangeId::kFrontCenter, now) ||
+         targetPresent(RangeId::kFrontRight, now);
+}
+
+bool rearTargetConfirmed(uint32_t now) {
+  return gRearCandidateHits >= Config::kRearConfirmationHits &&
+         targetPresent(RangeId::kRear, now);
+}
+
+uint16_t nearestFrontTargetCm(uint32_t now) {
+  uint16_t nearest = Config::kCandidateLimitCm;
+  for (uint8_t index = 0; index < kFrontRangeCount; ++index) {
+    const RangeId id = static_cast<RangeId>(index);
+    if (targetPresent(id, now) && gRanges[index].cm < nearest) {
+      nearest = gRanges[index].cm;
+    }
+  }
+  return nearest;
 }
 
 uint8_t frontTargetScore(RangeId id, uint32_t now) {
-  if (!targetPresent(id, Config::kFrontDetectCm, now)) {
+  if (!targetPresent(id, now)) {
     return 0;
   }
 
   const uint16_t cm = gRanges[static_cast<uint8_t>(id)].cm;
-  const uint16_t span = Config::kFrontDetectCm - Config::kUltrasonicMinCm;
-  const uint32_t offset = cm - Config::kUltrasonicMinCm;
-  return static_cast<uint8_t>(255UL - ((offset * 254UL) / span));
+  const uint16_t span =
+      Config::kCandidateLimitCm - Config::kUltrasonicMinCm;
+  const uint16_t offset = cm - Config::kUltrasonicMinCm;
+  return static_cast<uint8_t>(255UL - ((offset * 255UL) / span));
 }
 
-void chooseAlternatingPivot() {
-  gPivotDirection = gAlternateRight ? 1 : -1;
-  gAlternateRight = !gAlternateRight;
+int16_t targetSteering(uint32_t now) {
+  const bool leftActive = targetPresent(RangeId::kFrontLeft, now);
+  const bool centerActive = targetPresent(RangeId::kFrontCenter, now);
+  const bool rightActive = targetPresent(RangeId::kFrontRight, now);
+
+  if (!centerActive && leftActive && !rightActive) {
+    return -Config::kMaxSteering;
+  }
+  if (!centerActive && rightActive && !leftActive) {
+    return Config::kMaxSteering;
+  }
+
+  const int32_t scoreDifference =
+      static_cast<int32_t>(frontTargetScore(RangeId::kFrontRight, now)) -
+      static_cast<int32_t>(frontTargetScore(RangeId::kFrontLeft, now));
+  return static_cast<int16_t>(
+      (scoreDifference * Config::kMaxSteering) / 255L);
 }
 
-void chooseFrontEscapePivot(const LineReading& lines) {
-  if (lines.frontLeftWhite && !lines.frontRightWhite) {
-    gPivotDirection = 1;
-  } else if (lines.frontRightWhite && !lines.frontLeftWhite) {
-    gPivotDirection = -1;
-  } else {
-    chooseAlternatingPivot();
+void rememberTargetDirection(int16_t steering) {
+  if (steering < 0) {
+    gLastTargetDirection = kTurnLeft;
+  } else if (steering > 0) {
+    gLastTargetDirection = kTurnRight;
   }
 }
 
-void beginFrontEscape(const LineReading& lines, uint32_t now) {
-  chooseFrontEscapePivot(lines);
+void driveTowardFrontTarget(uint32_t now, int16_t baseSpeed) {
+  const int16_t steering = targetSteering(now);
+  rememberTargetDirection(steering);
+  driveTank(baseSpeed + steering, baseSpeed - steering);
+}
+
+void invalidateAllRanges() {
+  for (uint8_t index = 0; index < kRangeCount; ++index) {
+    gRanges[index].valid = false;
+    gRanges[index].cm = 0;
+    gRanges[index].updatedAtMs = 0;
+  }
+}
+
+uint8_t lineMask(const LineReading& lines) {
+  uint8_t mask = 0;
+  if (lines.frontLeftWhite) {
+    mask |= kLineLeftMask;
+  }
+  if (lines.frontRightWhite) {
+    mask |= kLineRightMask;
+  }
+  return mask;
+}
+
+void startRegularSearchInitial(uint32_t now) {
+  gRearCandidateHits = 0;
+  gTurnDirection = kTurnLeft;
+  gMotionState = MotionState::kRegularSearch;
+  gStateDeadlineMs = now + Config::kTurn90Ms;
+}
+
+void startRegularSearchSegment(int8_t direction, uint32_t durationMs,
+                               uint32_t now) {
+  gTurnDirection = direction;
+  gMotionState = MotionState::kRegularSearch;
+  gStateDeadlineMs = now + durationMs;
+}
+
+void startLostSearch(uint32_t now);
+
+void beginMotorPause(MotionState nextState, int8_t direction,
+                     uint32_t turnDurationMs, uint32_t now) {
   stopMotors();
-  gMotionState = MotionState::kEdgeFrontStop;
+  gPauseNextState = nextState;
+  gPendingTurnDirection = direction;
+  gPendingTurnDurationMs = turnDurationMs;
+  gMotionState = MotionState::kMotorPause;
   gStateDeadlineMs = now + Config::kMotorStopMs;
 }
 
-void beginRearEscape(uint32_t now) {
-  chooseAlternatingPivot();
-  stopMotors();
-  gMotionState = MotionState::kEdgeRearStop;
-  gStateDeadlineMs = now + Config::kMotorStopMs;
+void activatePausedState(uint32_t now) {
+  switch (gPauseNextState) {
+    case MotionState::kRegularSearch:
+      startRegularSearchSegment(gPendingTurnDirection,
+                                gPendingTurnDurationMs, now);
+      break;
+
+    case MotionState::kLostSearch:
+      gTurnDirection = gPendingTurnDirection;
+      gMotionState = MotionState::kLostSearch;
+      break;
+
+    case MotionState::kRearAlign:
+      gTurnDirection = gPendingTurnDirection;
+      gMotionState = MotionState::kRearAlign;
+      break;
+
+    case MotionState::kProbe:
+      gMotionState = MotionState::kProbe;
+      break;
+
+    default:
+      stopMotors();
+      gMotionState = gPauseNextState;
+      break;
+  }
 }
 
-void beginPivotPause(uint32_t now) {
+void beginTargetLock(uint32_t now) {
+  const int16_t steering = targetSteering(now);
+  rememberTargetDirection(steering);
+  gRearCandidateHits = 0;
+  gEdgeTriggerMask = 0;
+  beginMotorPause(MotionState::kProbe, gTurnDirection, 0, now);
+}
+
+void startLostSearch(uint32_t now) {
+  int8_t direction = gLastTargetDirection;
+  if (direction == 0) {
+    direction = gTurnDirection == 0 ? kTurnLeft : gTurnDirection;
+  }
+  gRearCandidateHits = 0;
+  beginMotorPause(MotionState::kLostSearch, direction, 0, now);
+}
+
+void beginRearAlign() {
+  // A single rear sensor cannot identify the shorter turn direction. Preserve
+  // the current search direction and keep rotating without a motor stop.
+  gRearCandidateHits = 0;
+  gMotionState = MotionState::kRearAlign;
+  spinInPlace(gTurnDirection, Config::kPivotSpeed);
+}
+
+void chooseEdgePivot(uint8_t mask) {
+  if (mask == kLineLeftMask) {
+    // Front-left white: turn right, away from the detected edge.
+    gEdgePivotDirection = kTurnRight;
+    gEdgePivotDurationMs = Config::kTurn180Ms;
+    gEdgeReturnsToInitialSearch = false;
+  } else if (mask == kLineRightMask) {
+    // Front-right white: turn left, away from the detected edge.
+    gEdgePivotDirection = kTurnLeft;
+    gEdgePivotDurationMs = Config::kTurn180Ms;
+    gEdgeReturnsToInitialSearch = false;
+  } else {
+    // Both sensors white: either direction is allowed. Reuse the current turn
+    // direction, perform one nominal 360-degree pivot, then restart SEARCH.
+    gEdgePivotDirection =
+        gTurnDirection == 0 ? kTurnRight : gTurnDirection;
+    gEdgePivotDurationMs = Config::kTurn360Ms;
+    gEdgeReturnsToInitialSearch = true;
+  }
+}
+
+void beginEdgeEscape(uint8_t mask, uint32_t now) {
+  invalidateAllRanges();
+  gRearCandidateHits = 0;
+  gLastTargetDirection = 0;
+  gEdgeTriggerMask = mask;
+  chooseEdgePivot(gEdgeTriggerMask);
   stopMotors();
-  gMotionState = MotionState::kEdgePivotPause;
+  gMotionState = MotionState::kEdgeStop;
   gStateDeadlineMs = now + Config::kMotorStopMs;
 }
 
 void handleBoundaryOverride(const LineReading& lines, uint32_t now) {
-  if (gMotionState == MotionState::kStartup) {
+  if (!Config::kBoundarySensorsEnabled) {
     return;
   }
 
-  const bool frontWhite = lines.frontLeftWhite || lines.frontRightWhite;
-
-  switch (gMotionState) {
-    case MotionState::kAutonomous:
-    case MotionState::kRearTurnStop:
-    case MotionState::kRearTurn:
-      if (frontWhite && lines.rearWhite) {
-        chooseFrontEscapePivot(lines);
-        beginPivotPause(now);
-      } else if (frontWhite) {
-        beginFrontEscape(lines, now);
-      } else if (lines.rearWhite) {
-        beginRearEscape(now);
-      }
-      break;
-
-    case MotionState::kEdgeFrontStop:
-    case MotionState::kEdgeFrontReverse:
-      if (lines.rearWhite) {
-        beginPivotPause(now);
-      }
-      break;
-
-    case MotionState::kEdgeRearStop:
-    case MotionState::kEdgeRearForward:
-      if (frontWhite) {
-        chooseFrontEscapePivot(lines);
-        beginPivotPause(now);
-      }
-      break;
-
-    case MotionState::kStartup:
-    case MotionState::kEdgePivotPause:
-    case MotionState::kEdgePivot:
-      break;
+  const uint8_t activeMask = lineMask(lines);
+  if (gMotionState == MotionState::kStartup || activeMask == 0) {
+    return;
   }
+
+  if (gMotionState == MotionState::kEdgeStop) {
+    const uint8_t combinedMask = gEdgeTriggerMask | activeMask;
+    if (combinedMask != gEdgeTriggerMask) {
+      gEdgeTriggerMask = combinedMask;
+      chooseEdgePivot(gEdgeTriggerMask);
+    }
+    return;
+  }
+
+  if (gMotionState == MotionState::kEdgeReverse) {
+    const uint8_t combinedMask = gEdgeTriggerMask | activeMask;
+    if (combinedMask != gEdgeTriggerMask) {
+      beginEdgeEscape(combinedMask, now);
+    }
+    return;
+  }
+
+  // Any white detection during search, tracking, pauses, or an attempted pivot
+  // immediately restarts the safe stop/reverse/turn sequence.
+  beginEdgeEscape(activeMask, now);
 }
 
-void beginRearEnemyTurn(uint32_t now) {
-  chooseAlternatingPivot();
-  gSearchDirection = gPivotDirection;
+void finishEdgePivot(uint32_t now) {
   stopMotors();
-  gMotionState = MotionState::kRearTurnStop;
-  gStateDeadlineMs = now + Config::kMotorStopMs;
-  gRearIgnoreUntilMs = now + Config::kMotorStopMs + Config::kRearTurnMaxMs +
-                       Config::kRearTurnCooldownMs;
-}
+  gRearCandidateHits = 0;
+  const int8_t finishedDirection = gEdgePivotDirection;
+  const bool restartInitial = gEdgeReturnsToInitialSearch;
+  gEdgeTriggerMask = 0;
 
-void driveTowardFrontTarget(uint32_t now) {
-  const bool leftActive = targetPresent(RangeId::kFrontLeft,
-                                        Config::kFrontDetectCm, now);
-  const bool centerActive = targetPresent(RangeId::kFrontCenter,
-                                          Config::kFrontDetectCm, now);
-  const bool rightActive = targetPresent(RangeId::kFrontRight,
-                                         Config::kFrontDetectCm, now);
-
-  const int16_t leftScore = frontTargetScore(RangeId::kFrontLeft, now);
-  const int16_t rightScore = frontTargetScore(RangeId::kFrontRight, now);
-  int16_t steering = 0;
-
-  if (!centerActive && leftActive && !rightActive) {
-    steering = -Config::kMaxSteering;
-  } else if (!centerActive && rightActive && !leftActive) {
-    steering = Config::kMaxSteering;
+  if (restartInitial) {
+    beginMotorPause(MotionState::kRegularSearch, kTurnLeft,
+                    Config::kTurn90Ms, now);
   } else {
-    const int32_t scoreDifference =
-        static_cast<int32_t>(rightScore) - static_cast<int32_t>(leftScore);
-    steering = static_cast<int16_t>(
-        (scoreDifference * Config::kMaxSteering) / 255L);
+    beginMotorPause(MotionState::kRegularSearch, -finishedDirection,
+                    Config::kTurn180Ms, now);
   }
-
-  const int16_t baseSpeed = centerActive ? Config::kChargeSpeed
-                                         : Config::kSideTrackSpeed;
-  driveTank(baseSpeed + steering, baseSpeed - steering);
-}
-
-void updateAutonomous(uint32_t now) {
-  const bool frontTarget =
-      targetPresent(RangeId::kFrontLeft, Config::kFrontDetectCm, now) ||
-      targetPresent(RangeId::kFrontCenter, Config::kFrontDetectCm, now) ||
-      targetPresent(RangeId::kFrontRight, Config::kFrontDetectCm, now);
-
-  if (frontTarget) {
-    driveTowardFrontTarget(now);
-    return;
-  }
-
-  if (deadlineReached(now, gRearIgnoreUntilMs) &&
-      targetPresent(RangeId::kRear, Config::kRearDetectCm, now)) {
-    beginRearEnemyTurn(now);
-    return;
-  }
-
-  driveSearchArc();
 }
 
 void updateMotionState(uint32_t now) {
@@ -406,85 +563,112 @@ void updateMotionState(uint32_t now) {
     case MotionState::kStartup:
       stopMotors();
       if (deadlineReached(now, gStateDeadlineMs)) {
-        gMotionState = MotionState::kAutonomous;
+        startRegularSearchInitial(now);
       }
       break;
 
-    case MotionState::kAutonomous:
-      updateAutonomous(now);
+    case MotionState::kRegularSearch:
+      if (anyFrontTarget(now)) {
+        beginTargetLock(now);
+      } else if (rearTargetConfirmed(now)) {
+        beginRearAlign();
+      } else if (deadlineReached(now, gStateDeadlineMs)) {
+        beginMotorPause(MotionState::kRegularSearch, -gTurnDirection,
+                        Config::kTurn180Ms, now);
+      } else {
+        spinInPlace(gTurnDirection, Config::kPivotSpeed);
+      }
       break;
 
-    case MotionState::kEdgeFrontStop:
+    case MotionState::kLostSearch:
+      if (anyFrontTarget(now)) {
+        beginTargetLock(now);
+      } else if (rearTargetConfirmed(now)) {
+        beginRearAlign();
+      } else {
+        // Deliberately has no deadline: after losing a target, continue full
+        // rotations in place until a new sub-100-cm candidate is detected.
+        spinInPlace(gTurnDirection, Config::kPivotSpeed);
+      }
+      break;
+
+    case MotionState::kRearAlign:
+      if (anyFrontTarget(now)) {
+        // Rear sensing only initiates alignment. Only a front sensor may
+        // establish the lock that permits forward motion.
+        beginTargetLock(now);
+      } else {
+        // No deadline: keep the same pivot direction until a front sensor
+        // reacquires a candidate or a boundary sensor preempts this state.
+        spinInPlace(gTurnDirection, Config::kPivotSpeed);
+      }
+      break;
+
+    case MotionState::kProbe:
+      if (!anyFrontTarget(now)) {
+        startLostSearch(now);
+      } else if (nearestFrontTargetCm(now) < Config::kEnemyConfirmCm) {
+        gMotionState = MotionState::kAttack;
+        driveTowardFrontTarget(now, Config::kAttackSpeed);
+      } else {
+        driveTowardFrontTarget(now, Config::kProbeSpeed);
+      }
+      break;
+
+    case MotionState::kAttack:
+      if (!anyFrontTarget(now)) {
+        startLostSearch(now);
+      } else {
+        // Once confirmed inside 75 cm, remain in attack while the locked
+        // candidate stays inside the 100 cm acquisition limit.
+        driveTowardFrontTarget(now, Config::kAttackSpeed);
+      }
+      break;
+
+    case MotionState::kMotorPause:
       stopMotors();
       if (deadlineReached(now, gStateDeadlineMs)) {
-        gMotionState = MotionState::kEdgeFrontReverse;
-        gStateDeadlineMs = now + Config::kFrontReverseMs;
+        activatePausedState(now);
       }
       break;
 
-    case MotionState::kEdgeFrontReverse:
-      driveTank(-Config::kEdgeEscapeSpeed, -Config::kEdgeEscapeSpeed);
-      if (deadlineReached(now, gStateDeadlineMs)) {
-        beginPivotPause(now);
-      }
-      break;
-
-    case MotionState::kEdgeRearStop:
+    case MotionState::kEdgeStop:
       stopMotors();
       if (deadlineReached(now, gStateDeadlineMs)) {
-        gMotionState = MotionState::kEdgeRearForward;
-        gStateDeadlineMs = now + Config::kRearForwardMs;
+        gMotionState = MotionState::kEdgeReverse;
+        gStateDeadlineMs = now + Config::kEdgeReverseMs;
       }
       break;
 
-    case MotionState::kEdgeRearForward:
-      driveTank(Config::kEdgeEscapeSpeed, Config::kEdgeEscapeSpeed);
+    case MotionState::kEdgeReverse:
+      driveTank(-Config::kEdgeReverseSpeed, -Config::kEdgeReverseSpeed);
       if (deadlineReached(now, gStateDeadlineMs)) {
-        beginPivotPause(now);
+        stopMotors();
+        gMotionState = MotionState::kEdgePivotPause;
+        gStateDeadlineMs = now + Config::kMotorStopMs;
       }
       break;
 
     case MotionState::kEdgePivotPause:
       stopMotors();
       if (deadlineReached(now, gStateDeadlineMs)) {
+        gTurnDirection = gEdgePivotDirection;
         gMotionState = MotionState::kEdgePivot;
-        gStateDeadlineMs = now + Config::kEdgePivotMs;
+        gStateDeadlineMs = now + gEdgePivotDurationMs;
       }
       break;
 
     case MotionState::kEdgePivot:
-      spinInPlace(gPivotDirection, Config::kPivotSpeed);
-      if (deadlineReached(now, gStateDeadlineMs)) {
-        stopMotors();
-        gSearchDirection = gPivotDirection;
-        gMotionState = MotionState::kAutonomous;
+      if (anyFrontTarget(now)) {
+        // Stop the planned 180/360-degree edge turn as soon as a new candidate
+        // appears and begin a new slow-probe lock.
+        beginTargetLock(now);
+      } else if (deadlineReached(now, gStateDeadlineMs)) {
+        finishEdgePivot(now);
+      } else {
+        spinInPlace(gEdgePivotDirection, Config::kPivotSpeed);
       }
       break;
-
-    case MotionState::kRearTurnStop:
-      stopMotors();
-      if (deadlineReached(now, gStateDeadlineMs)) {
-        gMotionState = MotionState::kRearTurn;
-        gRearTurnCanFinishAtMs = now + Config::kRearTurnMinMs;
-        gStateDeadlineMs = now + Config::kRearTurnMaxMs;
-      }
-      break;
-
-    case MotionState::kRearTurn: {
-      spinInPlace(gPivotDirection, Config::kRearTurnSpeed);
-      const bool frontTargetAcquired =
-          targetPresent(RangeId::kFrontLeft, Config::kFrontDetectCm, now) ||
-          targetPresent(RangeId::kFrontCenter, Config::kFrontDetectCm, now) ||
-          targetPresent(RangeId::kFrontRight, Config::kFrontDetectCm, now);
-      const bool alignedAfterMinimumTurn =
-          deadlineReached(now, gRearTurnCanFinishAtMs) && frontTargetAcquired;
-      if (alignedAfterMinimumTurn || deadlineReached(now, gStateDeadlineMs)) {
-        stopMotors();
-        gRearIgnoreUntilMs = now + Config::kRearTurnCooldownMs;
-        gMotionState = MotionState::kAutonomous;
-      }
-      break;
-    }
   }
 }
 
@@ -492,35 +676,37 @@ const __FlashStringHelper* motionStateName(MotionState state) {
   switch (state) {
     case MotionState::kStartup:
       return F("startup");
-    case MotionState::kAutonomous:
-      return F("auto");
-    case MotionState::kEdgeFrontStop:
-      return F("edge-front-stop");
-    case MotionState::kEdgeFrontReverse:
-      return F("edge-front-reverse");
-    case MotionState::kEdgeRearStop:
-      return F("edge-rear-stop");
-    case MotionState::kEdgeRearForward:
-      return F("edge-rear-forward");
+    case MotionState::kRegularSearch:
+      return F("search-regular");
+    case MotionState::kLostSearch:
+      return F("search-lost");
+    case MotionState::kRearAlign:
+      return F("rear-align");
+    case MotionState::kProbe:
+      return F("probe");
+    case MotionState::kAttack:
+      return F("attack");
+    case MotionState::kMotorPause:
+      return F("motor-pause");
+    case MotionState::kEdgeStop:
+      return F("edge-stop");
+    case MotionState::kEdgeReverse:
+      return F("edge-reverse");
     case MotionState::kEdgePivotPause:
       return F("edge-pivot-pause");
     case MotionState::kEdgePivot:
       return F("edge-pivot");
-    case MotionState::kRearTurnStop:
-      return F("rear-turn-stop");
-    case MotionState::kRearTurn:
-      return F("rear-turn");
   }
   return F("unknown");
 }
 
 void printRange(RangeId id, uint32_t now) {
   const RangeReading& reading = gRanges[static_cast<uint8_t>(id)];
-  if (!reading.valid || (now - reading.updatedAtMs) > Config::kRangeStaleMs) {
+  if (!freshRange(id, now)) {
     Serial.print('-');
-  } else {
-    Serial.print(reading.cm);
+    return;
   }
+  Serial.print(reading.cm);
 }
 
 void emitTelemetry(uint32_t now, const LineReading& lines) {
@@ -535,7 +721,6 @@ void emitTelemetry(uint32_t now, const LineReading& lines) {
   Serial.print(F(" line="));
   Serial.print(lines.frontLeftWhite ? '1' : '0');
   Serial.print(lines.frontRightWhite ? '1' : '0');
-  Serial.print(lines.rearWhite ? '1' : '0');
   Serial.print(F(" cm="));
   printRange(RangeId::kFrontLeft, now);
   Serial.print(',');
@@ -544,7 +729,27 @@ void emitTelemetry(uint32_t now, const LineReading& lines) {
   printRange(RangeId::kFrontRight, now);
   Serial.print(',');
   printRange(RangeId::kRear, now);
-  Serial.println();
+  Serial.print(F(" rear_hits="));
+  Serial.print(gRearCandidateHits);
+  Serial.print(F(" motor="));
+  Serial.print(gMotorLeftCommand);
+  Serial.print(',');
+  Serial.print(gMotorRightCommand);
+  Serial.print(F(" turn="));
+  Serial.println(gTurnDirection);
+}
+
+void updateStatusLed(uint32_t now) {
+  bool ledOn = false;
+  if (gMotionState == MotionState::kRegularSearch ||
+      gMotionState == MotionState::kLostSearch ||
+      gMotionState == MotionState::kRearAlign) {
+    ledOn = ((now / Config::kSearchLedHalfPeriodMs) % 2UL) != 0;
+  } else if (gMotionState == MotionState::kProbe ||
+             gMotionState == MotionState::kAttack) {
+    ledOn = true;
+  }
+  digitalWrite(LED_BUILTIN, ledOn ? HIGH : LOW);
 }
 
 void configureOutputLow(uint8_t pin) {
@@ -570,20 +775,23 @@ void setupSensorPins() {
 
   pinMode(Pins::kFrontLeftLine, INPUT_PULLUP);
   pinMode(Pins::kFrontRightLine, INPUT_PULLUP);
-  pinMode(Pins::kRearLine, INPUT_PULLUP);
 }
 
 void setup() {
   setupMotorPins();
   setupSensorPins();
-  configureOutputLow(LED_BUILTIN);
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, LOW);
 
   Serial.begin(115200);
   gMotionState = MotionState::kStartup;
   gStateDeadlineMs = millis() + Config::kStartupDelayMs;
 
-  Serial.println(F("SumoBot feasibility firmware"));
-  Serial.println(F("Motors arm after startup delay; line bits are FL,FR,R."));
+  Serial.println(F("SumoBot competition state-machine prototype"));
+  Serial.println(F("mode=competition ranges=FL,FC,FR,R edge=FL,FR"));
+  Serial.println(F("candidate=<100cm confirm=<75cm boundary_override=ENABLED"));
+  Serial.println(F("rear=<100cm x2 then same-direction align to front"));
+  Serial.println(F("turn timings are provisional; physical calibration not run"));
 }
 
 void loop() {
@@ -591,16 +799,17 @@ void loop() {
   LineReading lines = readLineSensors();
   handleBoundaryOverride(lines, now);
 
-  sampleOneUltrasonic(now);
+  // Ultrasonic transmitters remain idle throughout the five-second startup.
+  if (gMotionState != MotionState::kStartup) {
+    sampleOneUltrasonic(now);
+  }
 
-  // Re-read the boundary sensors after the bounded pulseIn() wait.
+  // Recheck the line sensors after the bounded pulseIn() wait. The worst-case
+  // software response delay is one ultrasonic timeout plus loop overhead.
   now = millis();
   lines = readLineSensors();
   handleBoundaryOverride(lines, now);
   updateMotionState(now);
-
-  const bool startupBlink =
-      gMotionState == MotionState::kStartup && ((now / 250UL) % 2UL) != 0;
-  digitalWrite(LED_BUILTIN, startupBlink ? HIGH : LOW);
+  updateStatusLed(now);
   emitTelemetry(now, lines);
 }

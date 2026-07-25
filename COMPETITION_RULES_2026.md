@@ -44,26 +44,26 @@ Status: official source reviewed on 2026-07-23. The user confirmed entry in
 | Maximum height | Unlimited | No height blocker identified |
 | Maximum mass | 1 kg | `user-stated measurement/conditional`: user reports the complete robot was weighed and is under 1 kg; exact value and independent evidence are unavailable |
 | Component eligibility | Supplied kit plus items on the preapproved extras list | `user-stated/conditional`: user reports all materials are official-kit supplied; independent inventory evidence is unavailable |
-| Sensor allowance | Up to four IR and four ultrasonic sensors | `pass-count`: current competition firmware uses two IR and four HC-SR04 sensors, exactly reaching the ultrasonic allowance; component approval still applies |
+| Sensor allowance | Up to four IR and four ultrasonic sensors | `pass-count`: current competition firmware uses two IR and three active HC-SR04 sensors; component approval still applies |
 | Drivetrain | No drivetrain modification | `user-stated/conditional`: user reports the motors, motor driver, wheels, tires and transmission are official-kit supplied and unmodified |
 | Fuse | Working 1–5 A fuse in the battery path | `conditional`: reported 3 A value is in range; installation and operation are not inspected |
 
 ## Firmware implications and open compliance gates
 
-1. Current source enables boundary preemption, but it has not been uploaded; the
-   last uploaded `CFG-INFINITE-FIELD` image still has the boundary override disabled.
-2. The strategy uses a sub-100-cm return only as a candidate for slow probing. A
-   current return strictly below 75 cm promotes it to full-power attack, provided
-   no white boundary has preempted the state. This is still reactive ranging rather
-   than semantic opponent identification and requires representative-ring testing.
-3. Start direction follows the selected position arrow. Regular search uses left
-   90 degrees followed by alternating 180-degree sweeps; target loss uses a separate
-   continuous in-place spin. A rear sub-100-cm return must occur on two consecutive
-   rear samples before same-direction `rear-align`; only front reacquisition permits
-   probe/attack.
-4. Boundary actions are side-specific: left/right produce opposite 180-degree
-   escapes; simultaneous white produces a 360-degree escape then regular search.
-   All angles are open-loop time estimates until physically calibrated.
+1. The current simple three-front source enables boundary preemption but has not
+   been uploaded or physically tested. The user states the preceding four-range
+   source exposed motor-direction and unintended-forward-motion problems.
+2. The firmware deliberately uses immediate reactive ranging without multi-frame
+   confirmation: any front reading from 3–100 cm starts tracking, and a nearest
+   reading at or below 80 cm selects attack. This is not semantic opponent
+   identification and may be more sensitive to crosstalk, so ring testing is required.
+3. Start direction follows the selected position arrow. Initial search pivots left
+   in place; all later search also pivots in place, with direction changed only by
+   the side-specific edge escape. Rear ranging is removed.
+4. Boundary actions are side-specific and no longer use nominal turn angles. The
+   robot reverses until both front IR sensors leave white, reverses another 220 ms,
+   then searches left after a right-side trigger or right after a left-side trigger.
+   Simultaneous white uses the default left search.
 5. Competition release is blocked until match-ready footprint and mass, kit/material
    inventory, fuse installation, and scoop-edge evidence are inspected or accepted
    through official scrutineering.

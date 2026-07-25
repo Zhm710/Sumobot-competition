@@ -11,7 +11,7 @@ Status: conditional prototype. This is not a production-ready electrical design.
 | Failure consequence | Ring exit or equipment damage | Boundary behavior required; physical verification not yet run |
 | Power | Ovonics 2S1P 7.4 V, 2200 mAh, 50C LiPo with balance lead | Cell count confirmed by label; 5 V rail capacity still requires validation |
 | Connectivity/persistence | None | Network, OTA, cloud, credentials, and storage are not applicable |
-| Inputs/outputs | 4 active ultrasonic sensors (front-left/centre/right and rear), 2 front boundary sensors, and 2 DC motors | Sensor calibration, four-sensor acoustic scheduling, 5 V load validation, and actuator safe state required |
+| Inputs/outputs | 3 active ultrasonic sensors (front-left/centre/right), 2 front boundary sensors, and 2 DC motors | Complete-frame sensing, acoustic crosstalk testing, 5 V load validation, and actuator safe state required |
 | Update path | USB physical reflash | COM14 upload confirmed with `nanoatmega328new` on 2026-07-22 |
 | Environment | Official indoor competition ring: 120 cm outer diameter, 115 cm black inner diameter, 2.5 cm white border, 18 mm spray-painted MDF, and 100 cm external clearance | Vibration, motor noise, reflections, gloss, stopping distance, and permitted start orientations apply |
 
@@ -50,7 +50,7 @@ competition build because it states that rules may be adjusted.
 | --- | --- | --- | --- |
 | MOD-1 | Arduino Nano | Nano V3.0-labelled ATmega328P board using the new Optiboot upload profile | Confirmed-inspection plus successful COM14 signature/read/write/verify evidence |
 | MOD-2 | L298N motor driver | HW-560-MH board with ST L298N and onboard 78M05 regulator | L298N confirmed-inspection; 78M05 user-stated from close inspection |
-| MOD-3 | Four four-pin ultrasonic sensors | HC-SR04 VCC/TRIG/ECHO/GND modules: front-left, front-center, front-right and rear | Three units previously confirmed-inspection; rear restoration is user-stated on 2026-07-23; four-sensor range/geometry not yet tested |
+| MOD-3 | Three active four-pin ultrasonic sensors | HC-SR04 VCC/TRIG/ECHO/GND modules: front-left, front-center and front-right | Three units confirmed-inspection; direct sequential scanning implemented, physical range/geometry/crosstalk still not tested |
 | MOD-4 | Two three-pin infrared sensors | CE09445-like LM393 digital reflective modules under the front-left and front-right chassis | Placement user-stated; exact board and white polarity still unconfirmed |
 | MOD-5 | JGA25-370 DC6V 130RPM | Two brushed gear motors, label dated 2025-06-11 | Confirmed-inspection; manufacturer and stall current unknown |
 | MOD-6 | 2200 mAh 50C LiPo | Ovonics 2S1P, 7.4 V, 16.28 Wh, 2200 mAh, 50C with 3-pin balance lead | Confirmed-inspection from battery label and photo |
@@ -122,19 +122,20 @@ Remove the L298N `ENA` and `ENB` jumpers so D5 and D6 can supply PWM.
 | Nano D8 | L298N IN3 | Right motor direction 1 |
 | Nano D9 | L298N IN4 | Right motor direction 2 |
 | L298N OUT3/OUT4 | Right motor wires | Swap wires or change firmware inversion if needed |
-| Nano D10/D11 | Front-left ultrasonic TRIG/ECHO | Sensor angled about 30-40 degrees left |
-| Nano D12/A0 | Front-center ultrasonic TRIG/ECHO | Sensor faces forward |
-| Nano A1/A2 | Front-right ultrasonic TRIG/ECHO | Sensor angled about 30-40 degrees right |
-| Nano A3/A4 | Rear ultrasonic TRIG/ECHO | Sensor faces directly rearward; two consecutive sub-100-cm rear samples are required |
+| Nano D10/D11 | Front-left ultrasonic TRIG/ECHO | Currently mounted close to the other two and facing generally forward |
+| Nano D12/A0 | Front-center ultrasonic TRIG/ECHO | Faces forward |
+| Nano A1/A2 | Front-right ultrasonic TRIG/ECHO | Currently mounted close to the other two and facing generally forward |
+| Nano A3 | Former rear ultrasonic TRIG | Held `OUTPUT LOW` only to silence a still-connected powered rear module; no ranging function |
 | Nano A5 | Front-left IR OUT | White boundary input |
 | Nano D3 | Front-right IR OUT | White boundary input |
 | Regulated 5 V/GND | Every ultrasonic VCC/GND | Check physical pin order on each PCB |
 | Regulated 5 V/GND | Every IR VCC/GND | Use actual VCC/GND/OUT silkscreen, not photo orientation |
 
-D0/D1 remain free for USB serial and D2 is currently unused. A3/A4 are assigned to
-the rear-facing HC-SR04. D13 drives the built-in search/target indicator.
+D0/D1 remain free for USB serial. D2 and A4 are unused. A3 is not sampled and is
+held low only as a quieting control if the removed rear module remains connected.
+D13 drives the built-in search/target indicator.
 
-## Current understanding snapshot - updated 2026-07-23
+## Current understanding snapshot - updated 2026-07-25
 
 - Purpose: one-off autonomous sumo robot for the official circular ring: 120 cm
   outer diameter, 115 cm black inner diameter and a 2.5 cm white boundary, using a
@@ -143,71 +144,73 @@ the rear-facing HC-SR04. D13 drives the built-in search/target indicator.
   seconds after power-on, then enter autonomous operation.
 - Competition priority: either front white-boundary input, then a front target
   strictly nearer than 100 cm, then the applicable search mode.
-- Front opponent: use the left, center, and right HC-SR04 readings to steer slowly
-  toward a candidate strictly nearer than 100 cm. Once the nearest current return is
-  strictly nearer than 75 cm, command base PWM 255 while preserving steering.
-- Target loss: stop through the neutral transition and enter lost-target search,
-  continuously pivoting in place in one direction until a front target is reacquired
-  or the rear detector starts alignment. It does not return to regular search after
-  one turn.
-- Regular search: after startup, pivot left for a provisional 90 degrees, then right
-  180 degrees, left 180 degrees, and continue alternating. Any valid candidate
-  interrupts the turn and enters slow probe/tracking.
-- Rear alignment: only regular and lost-target search trigger and consume rear
-  measurements. Two
-  consecutive rear samples strictly nearer than 100 cm, nominally about 80 ms apart,
-  enter `rear-align` without stopping or reversing the wheels. Rotation continues in
-  the current direction until a front sensor reacquires a sub-100-cm candidate.
-  Rear sensing never directly authorizes forward motion, probe, or attack.
-- Front boundary: immediately disable both enables and clear target state, then
-  reverse. Left-only white pivots right 180 degrees; right-only white pivots left
-  180 degrees; simultaneous white pivots 360 degrees in either direction and then
-  restarts regular search. A candidate found during the edge pivot interrupts it
-  and enters probe.
+- Front opponent: the three front sensors are scanned sequentially without
+  multi-frame confirmation. Any valid 3–100 cm return immediately selects tracking.
+  A nearest return at or below 80 cm selects attack; 81–100 cm selects slow tracking.
+- Target loss: the first three-sensor scan with no 100-cm-or-nearer return immediately
+  commands both motors off, then resumes in-place search after a 20 ms neutral pause.
+- Regular search: after startup, continuously pivot left in place without periodic
+  stops or an angle deadline. Every later search also pivots in place; a left-edge
+  escape changes it to right, and a right-edge escape changes it to left.
+- Rear ranging is removed. A3/A4 do not provide target input; A3 remains low only to
+  prevent a physically connected rear HC-SR04 from transmitting.
+- Front boundary: immediately disable both enables, then reverse until both IR
+  sensors read non-white and continue reversing for 220 ms. Left-only white then
+  searches right; right-only white searches left; simultaneous white uses left.
+  A line that remains active for 1.5 s stops the motors until it clears.
 - Indicator: LED off during startup/edge escape, 100 ms half-period blink during
-  search, and solid on while a target is tracked.
+  search, and solid during tracking/attack.
 - Non-goals: wireless control, cloud, OTA, persistent settings, product maintenance,
   manufacturing, and charging through the robot.
-- Open physical parameters: motor polarity, white-output polarity, actual 90/180/360
-  turn timing, search/escape PWM, reverse duration, sensor angles, motor stall
+- Open physical parameters: motor polarity, white-output polarity, actual edge
+  180/360 turn timing, search/escape PWM, reverse duration, sensor angles, motor stall
   current, and loaded 5 V rail behavior.
 - User confirmation: A5 front-left, D3 front-right, both close to the floor; target
-  candidate threshold is strictly below 100 cm and attack threshold strictly below
-  75 cm; white polarity remains explicitly unmeasured.
+  range is 3–100 cm and attack is at or below 80 cm. White polarity remains
+  explicitly unmeasured. Every search must be an opposed-wheel in-place pivot.
 - `confirmed-inspection/user-confirmed`: the Figure 2 arrow defines code-forward for
   each numbered start position. At position 1 the robot points away from the centre;
   this supersedes the earlier assumption that the front can always face the centre.
 
 ### Source image versus last uploaded image
 
-The current source has `kBoundarySensorsEnabled = true` and implements the competition
-boundary state machine. It compiled locally on 2026-07-23 but has not been uploaded.
-The last uploaded and flash-verified 2026-07-22 image was the older ultrasonic-only
-`CFG-INFINITE-FIELD` image with boundary override disabled. Do not assume the Nano
-contains the current competition behavior until a separately authorized upload and
-read-back/functional test are completed.
+The current source is a complete simple rewrite with three active front ranges,
+immediate reactive tracking, an 80 cm attack threshold, single-scan target-loss
+recovery, in-place search, side-specific boundary handling, and absolute
+front-center steering priority. It builds locally but has not been uploaded.
+
+The user stated on 2026-07-25 that the preceding four-range fixed-left image had been
+uploaded and then physically observed. That test found no observed wheel reversal
+and intermittent unintended forward travel. There is no retained AVRDUDE success log
+for that upload, so image identity is `user-stated`; the physical symptoms remain
+valid user test evidence. The latest independently retained flash read-back evidence
+remains the 2026-07-22 image described below.
 
 ## Implemented behavior and proposed acceptance
 
 | ID | Behavior | Firmware means | Verification status |
 | --- | --- | --- | --- |
-| REQ-1 | Either front line has highest priority | Enable-low stop, target clear, straight reverse, then side-specific pivot; simultaneous white uses a 360-degree pivot | Code enabled; physical polarity/ring test `not run` |
-| REQ-2 | Three front ranges probe only targets nearer than 100 cm | Four-way sequential scan, 120 ms stale rejection, front left/right weighting, and slow approach | Code implemented; physical tracking `not run` |
-| REQ-3 | A candidate nearer than 75 cm receives maximum available PWM | Nearest current target below 75 cm selects base PWM 255 while preserving steering | Code implemented; motor/current test `not run` |
+| REQ-1 | Either front line has highest priority | Enable-low stop, straight reverse until both clear, extra reverse, then side-specific search; simultaneous white defaults left | Code enabled; physical polarity/ring test `not run` |
+| REQ-2 | Any front target from 3–100 cm is followed immediately | Three sequential readings select a center/left/right direction every scan, without multi-frame confirmation | Code implemented; false-positive/physical tracking test `not run` |
+| REQ-3 | A target at or below 80 cm receives maximum available outer-wheel PWM | Nearest active front range selects attack; centered attack uses `255,255`, side attack uses `80,255` or `255,80` for steering | Code implemented; threshold and motor/current test `not run` |
 | REQ-4 | Outputs remain disabled for five seconds | Startup state holds ENA/ENB low and leaves ultrasonic triggers idle | Code implemented; hardware timing `not run` |
 | REQ-5 | LED communicates search and lock | 100 ms blink half-period in search; solid during target tracking | Code implemented; visual test `not run` |
-| REQ-6 | Missing echo cannot block control indefinitely | 7.0 ms `pulseIn` timeout, 20 ms staggered pings, and 120 ms stale-reading rejection | Code implemented; unplugged-sensor test `not run` |
-| REQ-7 | Initial/no-lock search uses the regular fan pattern | Provisional left 90, then right/left 180-degree alternating in-place turns | Code implemented; physical angle calibration `not run` |
-| REQ-8 | Motor direction changes do not occur under drive | Search/track reversals pass through a 30 ms enable-low neutral state | Code implemented; current waveform test `not run` |
-| REQ-9 | Target loss selects a distinct persistent search mode | Stop, then pivot continuously in one direction until a sub-100-cm return is found; never fall back to regular search | Code implemented; physical reacquisition `not run` |
-| REQ-10 | Edge escape can reacquire a target | Poll all three sensors while pivoting; a sub-100-cm candidate interrupts the remaining turn and enters probe | Code implemented; bounded-ring test `not run` |
-| REQ-11 | A target behind the robot can be brought into the front tracking field | In either search mode, require two consecutive rear sub-100-cm samples, preserve pivot direction, and remain in `rear-align` until a front sensor reacquires | Code implemented; rear geometry, latency, crosstalk, and reacquisition `not run` |
+| REQ-6 | Missing or abnormal echo cannot block indefinitely | 7.0 ms `pulseIn` timeout, 20 ms inter-ping gap, and rejection below 3 cm or above 100 cm | Code implemented; unplugged/noise test `not run` |
+| REQ-7 | Initial/no-lock search continuously rotates left | Fixed-left in-place PWM 150 with no periodic stop, reversal, or angle deadline | Code implemented; continuous-motion and temperature test `not run` |
+| REQ-8 | Motor direction changes do not occur under drive | Search/track reversals pass through a 20 ms enable-low neutral state | Code implemented; current waveform test `not run` |
+| REQ-9 | Target loss stops forward motion before search | First empty scan commands `0,0`, pauses 20 ms, then starts opposed-wheel in-place search | Code implemented; physical loss/reacquisition `not run` |
+| REQ-10 | Boundary always preempts search/tracking/attack | Check IR before, between, and after bounded ultrasonic pings; reverse until both clear, add 220 ms reverse, then search away from the triggering side | Code implemented; bounded-ring test `not run` |
+| REQ-11 | Rear ultrasonic cannot influence motion | Rear ranging/state/telemetry removed; A3 held low only as a transmitter inhibit and A4 unused | Code implemented; rear-disconnect test `not run` |
 
-Current four-range source build evidence on 2026-07-23: `platformio run -e
-nanoatmega328new` completed successfully with PlatformIO Atmel AVR 5.3.0,
-Arduino AVR framework 5.4.0, and AVR-GCC 7.3.0. It used 6,662 bytes Flash
-(21.7%) and 288 bytes RAM (14.1%); no source warning was emitted. This source
-was not uploaded.
+Current simple three-range source build evidence on 2026-07-25: `platformio run`
+for default environment `nanoatmega328new` completed successfully with PlatformIO
+Atmel AVR 5.3.0, Arduino AVR framework 5.4.0, and AVR-GCC 7.3.0. It used 4,710 bytes
+Flash (15.3%) and 206 bytes RAM (10.1%); no source warning was emitted. This source
+was not uploaded and no physical behavior is claimed.
+
+Historical four-range source build evidence on 2026-07-23: `platformio run -e
+nanoatmega328new` completed successfully and used 6,662 bytes Flash (21.7%) and
+288 bytes RAM (14.1%). This is retained only as prior-revision evidence.
 
 Previous uploaded-image build evidence on 2026-07-22: `platformio run -e nanoatmega328new`
 completed successfully with PlatformIO Atmel AVR 5.3.0, Arduino AVR framework
@@ -216,7 +219,7 @@ Flash (16.8%) and 263 bytes RAM (12.8%); no source warning was emitted. The imag
 was uploaded and read-back verified as described below. Successful compilation
 alone does not close any physical verification item.
 
-Latest authorized upload evidence on 2026-07-22: immediately before upload, COM14 was
+Latest independently retained upload evidence on 2026-07-22: immediately before upload, COM14 was
 enumerated as USB VID:PID `0403:6001`, serial `A5069RR4A`. With the battery, L298N
 external 5 V, and D4-D9 motor-control connections user-confirmed disconnected,
 PlatformIO uploaded the `nanoatmega328new` image to COM14. The first attempt stalled
@@ -237,19 +240,23 @@ Physical acceptance points for this revision:
 - For the final `kWhiteLevel`, black reports `line=00`; placing only the left/right
   sensor on white reports `10`/`01` respectively.
 - Both motors remain disabled and ultrasonic triggers remain idle for the first 5 s.
-- After 5 s with no target, the LED rapidly blinks and the wheels command an in-place turn.
+- After 5 s with no target, the LED rapidly blinks and the wheels continuously command
+  logical `motor=-150,150`. With the wheels lifted, the physical left wheel must
+  rotate backward and right wheel forward.
 - Either `line` bit must interrupt search/probe/attack, clear the target, and start
-  the side-specific escape sequence; simultaneous white must use the 360-degree path.
-- A target moved left-center-right causes left-straight-right steering respectively.
-- A target at 99 cm is eligible; a target at 100 cm or farther is ignored.
-- A centered target below 75 cm commands base PWM 255 to both enables.
-- Losing every valid target during probe/attack enters continuous lost-target spin;
-  completing one nominal revolution must not switch to regular search.
-- One rear sub-100-cm sample must not change search mode. Two consecutive rear
-  samples must enter `rear-align` without reversing the wheels; the robot must not
-  move forward until one of the three front ranges becomes sub-100 cm.
-- Rear ranging must be skipped during probe, attack, `rear-align`, and edge escape.
-  The IR boundary override must preempt `rear-align`.
+  the side-specific escape sequence. Both IR sensors must become black before the
+  extra 220 ms reverse. Right-only white must lead to left search; left-only white
+  must lead to right search; simultaneous white must lead to the default left search.
+- A single valid front return is intentionally sufficient to begin motion in this
+  simplified revision. A target moved left-center-right must produce the corresponding
+  left-straight-right steering without swapping the three sensor positions.
+- A target at 100 cm is eligible; a target beyond 100 cm is ignored. Echoes calculated
+  below 3 cm are invalid. A selected target at 81–100 cm uses track mode; at 3–80 cm
+  it uses attack mode.
+- The first scan with no candidate must stop forward motion, pause for 20 ms, and
+  resume an opposed-wheel in-place search.
+- Serial telemetry must contain exactly three `cm` fields and no rear state/hit
+  field. A target placed behind the robot must not influence motion.
 - Ten repeated edge approaches at the intended attack speed must produce zero ring
   exits before match release.
 
@@ -261,11 +268,88 @@ current-limited source where practical.
 
 Edit the `Config` block near the top of `src/main.cpp`:
 
-- `kBoundarySensorsEnabled`: currently `true`; leave enabled for competition testing.
 - `kWhiteLevel`: set to `HIGH` if white reads as `0` in telemetry.
 - `kLeftMotorReversed` and `kRightMotorReversed`: correct wheel direction.
-- `kCandidateLimitCm` and `kEnemyConfirmCm`: probe and attack thresholds.
-- `kRearConfirmationHits`: currently two consecutive rear samples.
-- `kProbeSpeed`, `kAttackSpeed`, `kPivotSpeed`, and `kEdgeReverseSpeed`: motor PWM.
-- `kEdgeReverseMs`, `kTurn90Ms`, `kTurn180Ms`, and `kTurn360Ms`: provisional,
-  open-loop motion timing that requires physical calibration.
+- `kTargetCm` and `kAttackCm`: immediate tracking and attack thresholds.
+- `kPingGapMs`: spacing among the three ultrasonic transmitters.
+- Search, track, attack, and reverse PWM constants: wheel-speed tuning.
+- `kExtraReverseMs` and `kClearLineTimeoutMs`: boundary clearance and stuck-input
+  behavior.
+
+## 2026-07-25 fixed-left search revision
+
+- `user-confirmed`: all no-target searching now uses continuous fixed-left in-place
+  rotation; the former 90°/180° alternating fan pattern is removed.
+- `user-confirmed`: attack entry changes from strictly below 75 cm to strictly below
+  80 cm. Candidate acquisition remains strictly below 100 cm.
+- `confirmed-inspection`: the former regular-search state periodically inserted a
+  30 ms motor stop and reversed direction at provisional 180/360 ms deadlines. This
+  explains the observed intermittent motion; attack did not use those deadlines.
+- Boundary override, left/right escape directions, tracking steering, and LED meanings
+  remained unchanged in that revision.
+- The user later stated this revision was uploaded and reported that the robot did
+  not visibly reverse either wheel and sometimes continued moving after losing the
+  target. That result supersedes the earlier `not run` status for those observations,
+  but the exact uploaded image lacks retained AVRDUDE verification.
+- `confirmed-build`: `platformio run` for default environment
+  `nanoatmega328new` succeeded on 2026-07-25 with no compiler warning. The image uses
+  6,196 bytes Flash (20.2%) and 280 bytes RAM (13.7%). This build result is not
+  physical verification.
+
+## 2026-07-25 three-front filtered revision
+
+This intermediate revision was superseded before upload by the simple rewrite below.
+
+- `user-confirmed`: remove every rear-ranging behavior and use only front-left,
+  front-center, and front-right HC-SR04 inputs. A3 remains low solely to silence a
+  still-connected rear transmitter; A4 is unused.
+- `confirmed-inspection`: the preceding source accepted a single sub-100-cm return,
+  treated sub-3-cm pulses as a valid 3 cm, mixed readings from different scan times,
+  and latched attack throughout 80-99 cm. These defects can create false acquisition,
+  wrong steering, and unintended continued forward travel.
+- `user-confirmed`: target acquisition and attack entry each require the same sensor
+  channel to be positive in at least two complete frames out of the latest three.
+  Search stops on the first candidate while confirming. Attack enters below 80 cm
+  and returns to probe at or above 85 cm.
+- `user-confirmed`: the first empty complete frame immediately stops both motors; the
+  old confirmation history is cleared and a returning target must be reconfirmed;
+  the second consecutive empty frame enters fixed-left lost search. Search LED blinks;
+  confirmed-target transition, probe, and attack LED remain solid.
+- `confirmed-build`: default `nanoatmega328new` build succeeded with no compiler
+  warning, using 7,312 bytes Flash (23.8%) and 313 bytes RAM (15.3%).
+- `not run`: this source has not been uploaded; motor polarity, true in-place pivot,
+  three-sensor crosstalk, false-positive rate, tracking, attack hysteresis, boundary
+  interaction, current, and endurance remain physically unverified.
+
+## 2026-07-25 simple three-front rewrite
+
+- `user-confirmed`: completely replace the previous state machine with immediate
+  three-front reactive tracking; do not retain multi-frame confirmation, attack
+  hysteresis, rear ranging, fan search, or angle-based search.
+- `user-confirmed`: startup waits 5 s; all search uses equal-magnitude opposed wheel
+  commands. A 3–100 cm selected target is followed immediately, with 3–80 cm in
+  attack and 81–100 cm in slow track.
+- `user-confirmed`: any white line has highest priority. Reverse until both front IR
+  sensors leave white, reverse 220 ms farther, then search left after right-only
+  white or right after left-only white. `inferred/user-visible assumption`: both
+  white uses the default left search.
+- `confirmed-inspection`: a line event found during ultrasonic scanning is latched
+  and immediately stops both motors. IR inputs are checked around each bounded ping
+  and through each 20 ms inter-ping interval.
+- `confirmed-build`: default `nanoatmega328new` build succeeded with `-Wall -Wextra`
+  and no compiler warning, using 4,796 bytes Flash (15.6%) and 206 bytes RAM (10.1%).
+- `user-stated physical test`: the user uploaded this simple rewrite and reported
+  that its basic behavior was acceptable, but target capture was not fully reliable:
+  after beginning a left correction, the robot did not reliably straighten when the
+  front-center sensor also saw the target.
+- `user-confirmed change`: front-center detection now has absolute steering priority.
+  If the center channel has a valid target, direction is straight and both motors use
+  equal PWM even when a side channel reports a shorter distance. Side differential
+  steering is used only while the center channel has no valid return.
+- `confirmed-build`: the center-priority revision compiled successfully for
+  `nanoatmega328new` with no compiler warning, using 4,710 bytes Flash (15.3%) and
+  206 bytes RAM (10.1%).
+- `not run`: the center-priority revision has not been uploaded or physically tested.
+  Immediate single-return acquisition deliberately accepts more false-positive/
+  crosstalk risk in exchange for simplicity and response speed. Edge escape, current,
+  thermal behavior, and ring retention remain incompletely verified.

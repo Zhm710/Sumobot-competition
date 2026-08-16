@@ -40,7 +40,7 @@ match-ready dimensions, exact mass, material record, or official scrutineering
 evidence was supplied, so these remain `user-stated measurement/conditional` rather
 than independently verified.
 
-Official competition baseline: [COMPETITION_RULES_2026.md](COMPETITION_RULES_2026.md).
+Official competition baseline: [COMPETITION_RULES_2026.md](../rules/COMPETITION_RULES_2026.md).
 The live organiser document is authoritative and must be rechecked before a final
 competition build because it states that rules may be adjusted.
 

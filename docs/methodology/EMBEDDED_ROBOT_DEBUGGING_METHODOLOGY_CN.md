@@ -12,7 +12,7 @@ status: reviewed
 created: 2026-07-31
 updated: 2026-08-16
 note_type: methodology
-source_case: "[[SUMOBOT_PROJECT_RETROSPECTIVE_CN]]"
+source_case: "../project/SUMOBOT_PROJECT_RETROSPECTIVE_CN.md"
 ---
 
 # 低压嵌入式机器人工程调试方法论
@@ -20,7 +20,7 @@ source_case: "[[SUMOBOT_PROJECT_RETROSPECTIVE_CN]]"
 > [!abstract]
 > 本文只讨论可迁移到其他嵌入式机器人项目的方法，不记录某一台机器人的具体
 > PWM、电压、引脚、端口或比赛规则。SumoBot 的实际数据和决策过程单独保存在
-> [[SUMOBOT_PROJECT_RETROSPECTIVE_CN]]。
+> [SumoBot 项目复盘](../project/SUMOBOT_PROJECT_RETROSPECTIVE_CN.md)。
 
 ## 1. 适用范围
 

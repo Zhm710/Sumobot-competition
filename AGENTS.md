@@ -58,7 +58,7 @@ Agent 名称：`develop-embedded-agent`
 - 后续开发只在当前权威工作副本中推进并由 Git 记录；删除原始交接目录前必须获得用户明确授权。
 - 官方比赛规则的权威来源是 RAMSoc《OFFICIAL SUMOBOTS RULE BOOK 2026》：
   `https://docs.google.com/document/d/1YLn9QfIOA8OHfvucBwvfXEZGFhw1nH2e/mobilebasic`。
-  当前项目摘要见 `COMPETITION_RULES_2026.md`。官方在线文档优先于项目旧交接说明；
+  当前项目摘要见 `docs/rules/COMPETITION_RULES_2026.md`。官方在线文档优先于项目旧交接说明；
   规则声明可能随时调整，因此比赛关键设计、最终固件和赛前审查前必须重新检查在线版本。
 - 所有需求分析、方案建议、电路决定、固件行为和验收测试都必须追溯到官方规则。
   若规则、用户陈述和项目资料冲突，必须标记 `conflict` 并向用户确认，不得静默选边或继续发布最终方案。

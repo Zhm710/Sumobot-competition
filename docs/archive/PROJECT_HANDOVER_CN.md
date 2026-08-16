@@ -29,7 +29,7 @@
 > 回波立即跟踪、达到或小于 80 cm 立即冲锋，不再使用多帧确认或攻击迟滞。目标
 > 在一个扫描周期内消失即停止前进并恢复原地搜索。白线触发后同步后退到左右 IR
 > 都离白，再额外后退 220 ms；右 IR 后向左搜、左 IR 后向右搜、双 IR 默认向左搜。
-> 当前连接和行为以 `WIRING_CN.md`、`PROJECT_NOTES.md` 和 `src/main.cpp` 为准；
+> 当前连接和行为以 `docs/hardware/WIRING_CN.md`、`docs/project/PROJECT_NOTES.md` 和 `src/main.cpp` 为准；
 > 本文件后续出现的四超声波/三边界/后方目标/10 秒启动描述仅表示旧基线。
 
 本文件采用常见嵌入式工程交接结构，覆盖需求、硬件、电气、固件、构建、
@@ -521,8 +521,8 @@ Get-FileHash -Algorithm SHA256 .\PROJECT_HANDOVER_CN.md
 
 - 项目固件：`src/main.cpp`
 - 构建配置：`platformio.ini`
-- 原始工程记录：`PROJECT_NOTES.md`
-- 接线基准：`WIRING_CN.md`
+- 原始工程记录：`docs/project/PROJECT_NOTES.md`
+- 接线基准：`docs/hardware/WIRING_CN.md`
 - 后续代理规则：`AGENTS.md`
 - STMicroelectronics, L78M datasheet, Rev 24, Table 3, page 7:
   <https://www.st.com/resource/en/datasheet/l78m.pdf>

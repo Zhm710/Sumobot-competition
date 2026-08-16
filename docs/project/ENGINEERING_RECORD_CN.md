@@ -6,8 +6,8 @@
 
 本文是持续维护的工程记录，目的不是把每次试错包装成“已经解决”，而是把
 **问题、证据、推理、变更、验证状态和残余风险**连接起来。比赛规则摘要见
-[COMPETITION_RULES_2026.md](COMPETITION_RULES_2026.md)，接线基准见
-[WIRING_CN.md](WIRING_CN.md)。
+[COMPETITION_RULES_2026.md](../rules/COMPETITION_RULES_2026.md)，接线基准见
+[WIRING_CN.md](../hardware/WIRING_CN.md)。
 
 ## 1. 证据状态与使用规则
 

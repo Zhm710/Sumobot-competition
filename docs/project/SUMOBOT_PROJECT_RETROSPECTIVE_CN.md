@@ -12,8 +12,8 @@ status: archived-with-open-research
 created: 2026-07-31
 updated: 2026-08-16
 note_type: project-retrospective
-methodology: "[[EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN]]"
-source_record: "[[ENGINEERING_RECORD_CN]]"
+methodology: "../methodology/EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN.md"
+source_record: "ENGINEERING_RECORD_CN.md"
 ---
 
 # SumoBot 项目复盘：问题、证据、决策与未决研究
@@ -21,7 +21,7 @@ source_record: "[[ENGINEERING_RECORD_CN]]"
 > [!abstract]
 > 本文只复盘当前 SumoBot：发生过什么、测到了什么、采取了哪些修正、哪些结论
 > 仍未证实。可迁移到其他项目的调试流程已经独立整理在
-> [[EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN]]。
+> [低压嵌入式机器人工程调试方法论](../methodology/EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN.md)。
 >
 > 2026-08-16 用户确认比赛已经结束，项目进入归档阶段。未闭环的工程问题继续按
 > 原证据状态保存，不因结项而改写为“已解决”；后续只保留开放研究讨论。
@@ -325,7 +325,7 @@ ST L298 Rev 5 Table 4 在指定条件下给出的全桥总饱和压降：
 ### 5.4 本项目尚不能量化的电机结果
 
 直流电机的转矩、电流、铜耗与机械功率关系见
-[[EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN#5.3 有刷直流电机的一阶关系]]。
+[方法论 5.3：有刷直流电机的一阶关系](../methodology/EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN.md#53-有刷直流电机的一阶关系)。
 
 本项目尚未取得转矩常数、总电枢回路电阻、两路实际电流、传动效率和轴角速度，
 因此目前不能据已有电压记录计算实际转矩、堵转电流、铜耗或机械输出功率。

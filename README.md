@@ -17,7 +17,7 @@ note_type: index
 
 ## 通用工程方法论
 
-[[EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN]]
+[EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN.md](docs/methodology/EMBEDDED_ROBOT_DEBUGGING_METHODOLOGY_CN.md)
 
 回答：
 
@@ -32,7 +32,7 @@ note_type: index
 
 ## SumoBot 项目复盘
 
-[[SUMOBOT_PROJECT_RETROSPECTIVE_CN]]
+[SUMOBOT_PROJECT_RETROSPECTIVE_CN.md](docs/project/SUMOBOT_PROJECT_RETROSPECTIVE_CN.md)
 
 回答：
 
@@ -46,7 +46,7 @@ note_type: index
 
 ## 详细工程账本
 
-[[ENGINEERING_RECORD_CN]]
+[ENGINEERING_RECORD_CN.md](docs/project/ENGINEERING_RECORD_CN.md)
 
 保留更完整的版本状态、问题编号、测试矩阵、来源和下一步行动。
 
